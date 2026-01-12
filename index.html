@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>IoT Dashboard</title>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #0f172a;
+            color: #e5e7eb;
+            text-align: center;
+            padding: 30px;
+        }
+
+        h1 {
+            color: #38bdf8;
+        }
+
+        .clock {
+            font-size: 24px;
+            margin: 15px 0 30px;
+            font-weight: bold;
+        }
+
+        .card {
+            background: #020617;
+            padding: 20px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 800px;
+            margin: auto;
+            box-shadow: 0 0 20px rgba(56,189,248,0.2);
+        }
+
+        .btn {
+            display: inline-block;
+            margin: 10px;
+            padding: 12px 20px;
+            background: #38bdf8;
+            color: #020617;
+            text-decoration: none;
+            border-radius: 8px;
+            font-weight: bold;
+        }
+
+        .btn:hover {
+            background: #0ea5e9;
+        }
+
+        .user-info {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        font-size: 16px;
+        color: #e5e7eb;
+        background-color: rgba(0,0,0,0.3);
+        padding: 5px 10px;
+        border-radius: 5px;
+        }
+
+        table {
+            width: 90%;
+            margin: 20px auto;
+            border-collapse: collapse;
+            color: #e5e7eb;
+        }
+
+        th, td {
+            border: 1px solid #38bdf8;
+            padding: 8px;
+        }
+
+        th {
+            background-color: #0ea5e9;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="user-info">
+        Nama: Dendi Rifqi Hibatullah <br>
+        NIM: 201012510045
+    </div>
+
+    <h1>🚀 IoT Dashboard</h1>
+
+    <div class="clock">
+        🕒 Sekarang Jam: <span id="time">Loading...</span>
+    </div>
+
+    <div class="card">
+        <h3>📊 Grafik Device DHT 11</h3>
+        <canvas id="iotChart"></canvas>
+    </div>
+
+    <div class="card">
+        <h3>📋 Data Device 1</h3>
+        <table id="dataTable">
+            <thead>
+                <tr>
+                    <th>No</th>
+                    <th>Device</th>
+                    <th>Suhu</th>
+                    <th>Kelembapan</th>
+                    <th>Waktu</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <br>
+
+    <a class="btn" href="/api/ml/predict/device1" target="_blank">🔮 Prediksi ML Device1</a>
+    <a class="btn" href="/api/ml/status" target="_blank">🧠 Status ML</a>
+    <a class="btn" href="/api/get/data/device1" target="_blank">📡 API Data Device1</a>
+
+
+    <script>
+    /* =====================
+       JAM REALTIME
+    ===================== */
+    async function loadTime() {
+        const res = await fetch('/api/time');
+        const data = await res.json();
+        document.getElementById('time').innerText =
+            `${data.datetime} (${data.timezone})`;
+    }
+    loadTime();
+    setInterval(loadTime, 1000);
+
+    /* =====================
+       CHART SETUP
+    ===================== */
+    const ctx = document.getElementById('iotChart').getContext('2d');
+    let iotChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [
+                {
+                    label: 'Suhu Aktual (°C)',
+                    data: [],
+                    borderColor: '#38bdf8',
+                    backgroundColor: 'rgba(56,189,248,0.15)',
+                    tension: 0.4,
+                    pointRadius: 4
+                },
+                {
+                    label: 'Suhu Prediksi (°C)',
+                    data: [],
+                    borderColor: '#38bdf8',
+                    borderDash: [6, 6],
+                    pointBackgroundColor: 'red',
+                    tension: 0.4,
+                    pointRadius: 6
+                },
+                {
+                    label: 'Kelembapan Aktual (%)',
+                    data: [],
+                    borderColor: '#facc15',
+                    backgroundColor: 'rgba(250,204,21,0.15)',
+                    tension: 0.4,
+                    pointRadius: 4
+                },
+                {
+                    label: 'Kelembapan Prediksi (%)',
+                    data: [],
+                    borderColor: '#facc15',
+                    borderDash: [6, 6],
+                    pointBackgroundColor: 'orange',
+                    tension: 0.4,
+                    pointRadius: 6
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: {
+                    labels: { color: '#e5e7eb' }
+                }
+            },
+            scales: {
+                x: {
+                    ticks: { color: '#94a3b8' },
+                    grid: { color: 'rgba(148,163,184,0.1)' }
+                },
+                y: {
+                    ticks: { color: '#94a3b8' },
+                    grid: { color: 'rgba(148,163,184,0.1)' }
+                }
+            }
+        }
+    });
+
+    /* =====================
+       LOAD DATA + PREDIKSI
+    ===================== */
+    async function loadDevice1Data() {
+        try {
+            /* =====================
+               FETCH DATA AKTUAL
+            ===================== */
+            const resData = await fetch('/api/get/data/device1');
+            const data = await resData.json();
+
+            if (!Array.isArray(data) || data.length === 0) return;
+
+            /* =====================
+               FETCH ML PREDICTION
+            ===================== */
+            const resML = await fetch('/api/ml/predict/device1');
+            const ml = await resML.json();
+
+            const tbody = document.querySelector('#dataTable tbody');
+            tbody.innerHTML = "";
+
+            /* =====================
+            PREDIKSI (P3 → P2 → P1)
+            ===================== */
+            if (ml.predictions && Array.isArray(ml.predictions)) {
+                const reversedPred = [...ml.predictions].reverse(); // P3 di atas
+
+                reversedPred.forEach((p, idx) => {
+                    const label = `P${reversedPred.length - idx}`;
+                    tbody.innerHTML += `
+                    <tr style="background:#052e16;font-weight:bold">
+                        <td>${label}</td>
+                        <td>device1</td>
+                        <td>${p.suhu}</td>
+                        <td>${p.kelembapan}</td>
+                        <td>${p.time}</td>
+                    </tr>`;
+                });
+            }
+
+            /* =====================
+            DATA AKTUAL
+            ===================== */
+            const total = data.length;
+
+            data.forEach((item, i) => {
+                tbody.innerHTML += `
+                <tr>
+                    <td>${total - i}</td>
+                    <td>device1</td>
+                    <td>${item.suhu}</td>
+                    <td>${item.kelembapan}</td>
+                    <td>${item.created_at}</td>
+                </tr>`;
+            });
+
+            /* =====================
+               CHART (AKTUAL → PREDIKSI KE DEPAN)
+            ===================== */
+
+            const dataSorted = [...data].reverse();
+
+            const labelsAktual = dataSorted.map(d => d.created_at);
+            const suhuAktual   = dataSorted.map(d => d.suhu);
+            const humAktual    = dataSorted.map(d => d.kelembapan);
+
+            // DATA PREDIKSI
+            const labelsPred = ml.predictions.map(p => p.time);
+            const suhuPred   = ml.predictions.map(p => p.suhu);
+            const humPred    = ml.predictions.map(p => p.kelembapan);
+
+            // LABEL DIGABUNG (AKTUAL → PREDIKSI)
+            iotChart.data.labels = [...labelsAktual, ...labelsPred];
+
+            // SUHU
+            iotChart.data.datasets[0].data = [
+                ...suhuAktual,
+                ...Array(labelsPred.length).fill(null)
+            ];
+            iotChart.data.datasets[1].data = [
+                ...Array(suhuAktual.length).fill(null),
+                ...suhuPred
+            ];
+
+            // KELEMBAPAN
+            iotChart.data.datasets[2].data = [
+                ...humAktual,
+                ...Array(labelsPred.length).fill(null)
+            ];
+            iotChart.data.datasets[3].data = [
+                ...Array(humAktual.length).fill(null),
+                ...humPred
+            ];
+
+            iotChart.update();
+
+
+        } catch (err) {
+            console.error("ERROR LOAD DATA:", err);
+        }
+    }
+
+
+    loadDevice1Data();
+    setInterval(loadDevice1Data, 5000);
+
+    </script>
+</body>
+</html>
